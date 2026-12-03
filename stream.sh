@@ -65,6 +65,7 @@ CODEC="${CODEC:-vp9}"
 #                          AUDIO_CHANNELS is clamped to what the device opens with.
 #      FOA_CH="0,1,2,3"    canales del FOA dentro del device/stream (orden W,X,Y,Z)
 #      FOA_AFORMAT=0|1     1 → matriz A→B del Rode NT-SF1 antes de FORMAT
+#      BED_GAIN_DB=0       ganancia (dB) de los 4 canales del lecho FOA, igual en todos
 #      STEM_CH="4,5,6,7"   canal de cada stem (mismo orden que la escena)
 #
 #  Publicación a S3 (opcional, vía upload-s3.sh):
@@ -293,6 +294,17 @@ case "$FORMAT" in
   ambix) FOA_FILTER="anull" ;;
   *) echo "FORMAT desconocido: '$FORMAT' (usa 'fuma' o 'ambix')"; exit 1 ;;
 esac
+
+# Ganancia del lecho (dB), la MISMA en los 4 canales: subirlos por igual no mueve
+# la dirección del campo, y W/X/Y/Z conservan su relación. Cero = no se toca.
+# Va dentro de FOA_FILTER para que valga igual en archivo, USB y UDP.
+BED_GAIN_DB="${BED_GAIN_DB:-0}"
+[[ "$BED_GAIN_DB" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || { echo "BED_GAIN_DB debe ser un número en dB (es '$BED_GAIN_DB')"; exit 1; }
+BED_VOL=""
+if awk -v g="$BED_GAIN_DB" 'BEGIN{exit !(g+0 != 0)}'; then
+  BED_VOL="volume=${BED_GAIN_DB}dB"
+  if [[ "$FOA_FILTER" == "anull" ]]; then FOA_FILTER="$BED_VOL"; else FOA_FILTER+=",$BED_VOL"; fi
+fi
 
 # ── Rode NT-SF1 A→B matrix (4-capsule A-format → FuMa WXYZ B-format) ─────────
 #  Capsules (default order):  c0=FLU  c1=FRD  c2=BLD  c3=BRU
@@ -567,7 +579,7 @@ build_inputs_capture() {
   local fc="[1:a]pan=4.0|c0=c${f0}|c1=c${f1}|c2=c${f2}|c3=c${f3}[foasel];"
   if [[ "$FOA_AFORMAT" == "1" ]]; then
     # A-format del NT-SF1 → B-format FuMa → AmbiX.
-    fc+="[foasel]${A2B_FILTER}[foab];[foab]pan=4.0|c0=1.41421356*c0|c1=c2|c2=c3|c3=c1[foa];"
+    fc+="[foasel]${A2B_FILTER}[foab];[foab]pan=4.0|c0=1.41421356*c0|c1=c2|c2=c3|c3=c1${BED_VOL:+,$BED_VOL}[foa];"
   else
     fc+="[foasel]${FOA_FILTER}[foa];"
   fi

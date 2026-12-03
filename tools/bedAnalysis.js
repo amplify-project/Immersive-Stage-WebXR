@@ -122,7 +122,7 @@ function circMean(degs) {
  * @param {number} [opt.seconds=120]  cuánto material analizar
  * @param {(f:string)=>string} [opt.resolve]  mapea rutas de escena a rutas de disco
  */
-async function analyze({ bed, bedFormat = 'fuma', stems = [], seconds = 120, resolve = (f) => f }) {
+async function analyze({ bed, bedFormat = 'fuma', stems = [], seconds = 120, resolve = (f) => f, bedGainDb = 0 }) {
   const L = LAYOUT[bedFormat];
   if (!L) throw new Error(`bedFormat desconocido: ${bedFormat}`);
 
@@ -163,7 +163,11 @@ async function analyze({ bed, bedFormat = 'fuma', stems = [], seconds = 120, res
   // debajo del bed no se despega de él ni mirándolo de frente. Se mide contra la
   // omni del bed, que es la referencia de "lo que suena de fondo", y se propone
   // el trim que deja a cada músico al mismo nivel que el más fuerte.
-  const bedLufs = await loudness(bedPath, seconds, L.W);
+  // La omni se mide tal cual está en el fichero y se le suma la ganancia que el
+  // encode le va a aplicar: "over bed" y las sugerencias son contra el bed que
+  // se OIRÁ, no contra el del disco.
+  const bedRaw = await loudness(bedPath, seconds, L.W);
+  const bedLufs = bedRaw == null ? null : +(bedRaw + (Number(bedGainDb) || 0)).toFixed(1);
   const levelsRaw = [];
   for (const s of stems) {
     let lufs = null;
@@ -174,6 +178,8 @@ async function analyze({ bed, bedFormat = 'fuma', stems = [], seconds = 120, res
   const ref = loud.length ? Math.max(...loud) : null;
   const balance = {
     bedLoudnessLufs: bedLufs,
+    bedFileLufs: bedRaw,
+    bedGainDb: Number(bedGainDb) || 0,
     stems: levelsRaw.map(x => ({
       ...x,
       overBedDb: (x.loudnessLufs == null || bedLufs == null) ? null : +(x.loudnessLufs - bedLufs).toFixed(1),

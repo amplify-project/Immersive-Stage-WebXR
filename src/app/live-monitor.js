@@ -149,6 +149,7 @@ export async function startLiveMonitor({ scene, onMeters = () => {}, onStatus = 
     device: A.device || '', channels: +A.channels || 32,
     foaCh: Array.isArray(foa.ch) && foa.ch.length === 4 ? foa.ch.map(Number) : [0, 1, 2, 3],
     aformat: !!foa.aformat, format: scene.bedFormat || 'fuma',
+    bedGainDb: Number(scene.bedGainDb) || 0,
     stemCh: stems.map(s => (Number.isInteger(s.channel) ? s.channel : null)),
   }));
   ws.onmessage = e => {

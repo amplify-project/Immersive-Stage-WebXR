@@ -135,7 +135,14 @@
           <option value="ambix">AmbiX (ACN/SN3D)</option>
         </select>
       </div>
+      <div style="flex:0 0 130px">
+        <label title="Gain applied to the 4 ambisonic channels by the encode (same on all four, so direction is untouched)">Bed gain dB</label>
+        <input type="number" id="bedGainDb" min="-24" max="30" step="0.5" value="0">
+      </div>
     </div>
+    <p class="hint">Bed gain is applied by the encode (<code>BED_GAIN_DB</code>) and by the live monitor, equally to W, X, Y
+      and Z. The analysis below measures the stems against the bed <i>with</i> this gain. Keep an eye on peaks:
+      past 0 dBFS the headset output clips.</p>
     <p class="hint">
       Checks the declared channel order against the recording, and measures how far the ambisonic
       mic was turned from the camera. Needs the stems placed below: it compares where each musician
@@ -826,6 +833,7 @@ function buildSelectors() {
   if (scene.bed) $('bed').value = scene.bed;
   else { const foa = auds.find(m=>m.channels===4); scene.bed = foa ? foa.file : ($('bed').value||''); $('bed').value = scene.bed; }
   $('bedFormat').value = scene.bedFormat || 'fuma';
+  $('bedGainDb').value = scene.bedGainDb || 0;
   $('proxySrc').value = scene.video || ($('proxySrc').value||'');
 
   // Las componentes sueltas son mono. Ofrecer los estéreo o el propio bed sólo
@@ -895,6 +903,12 @@ function bindControls() {
   $('video').onchange   = e => scene.video = e.target.value;
   $('bed').onchange     = e => scene.bed = e.target.value;
   $('bedFormat').onchange = e => scene.bedFormat = e.target.value;
+  $('bedGainDb').onchange = e => {
+    const g = Math.min(30, Math.max(-24, +e.target.value || 0));
+    e.target.value = g;
+    if (g) scene.bedGainDb = g; else delete scene.bedGainDb;
+    saveScene(false).then(ok => toast(ok ? `Bed gain ${g} dB — takes effect on the next encode / monitor start` : 'Error saving'));
+  };
   $('bedAnalyze').onclick = analyseBed;
   $('bedBuildGo').onclick = buildBed;
   // spotlight
@@ -1804,7 +1818,7 @@ async function analyseBed() {
   let r;
   try {
     const res = await fetch('/api/bed/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bed: scene.bed, bedFormat: scene.bedFormat, stems: scene.stems, seconds: 120 }) });
+      body: JSON.stringify({ bed: scene.bed, bedFormat: scene.bedFormat, stems: scene.stems, bedGainDb: scene.bedGainDb || 0, seconds: 120 }) });
     r = await res.json();
     if (!res.ok) throw new Error(r.error || 'HTTP ' + res.status);
   } catch (e) {

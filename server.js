@@ -590,6 +590,7 @@ async function handleAPI(req, res, pathname) {
       const enc = scene.encode || {};
       const common = {
         FORMAT: scene.bedFormat || 'fuma',
+        BED_GAIN_DB: String(bedGainDb(scene)),
         CODEC: enc.codec || 'vp9',
         SEG: String(enc.seg || 2),
         VBITRATE: enc.vbitrate || '6000k',
@@ -705,7 +706,7 @@ async function handleAPI(req, res, pathname) {
       try {
         const { analyze } = require('./tools/bedAnalysis');
         const out = await analyze({
-          bed, bedFormat, stems,
+          bed, bedFormat, stems, bedGainDb: bedGainDb(Object.assign({}, scene, body)),
           seconds: Math.min(600, Math.max(20, +body.seconds || 120)),
           resolve: safe,
         });
@@ -1103,6 +1104,13 @@ function lanAddresses() {
     for (const a of addrs || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
   }
   return out;
+}
+
+// scene.bedGainDb: ganancia del lecho FOA aplicada al codificar (stream.sh) y al
+// monitorizar. Acotada: un valor loco no debe llegar a ffmpeg ni dejar mudo el bed.
+function bedGainDb(scene) {
+  const g = Number(scene && scene.bedGainDb);
+  return Number.isFinite(g) ? Math.min(30, Math.max(-24, Math.round(g * 10) / 10)) : 0;
 }
 
 server.listen(PORT, '0.0.0.0', () => {

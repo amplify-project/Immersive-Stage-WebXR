@@ -49,6 +49,7 @@ The editor (`editor.html`) writes `scene.json`, and both `stream.sh` (through
 |---|---|---|
 | `bed` | 4-channel WAV, the FOA bed | encoder |
 | `bedFormat` | `fuma` (W,X,Y,Z, W at −3 dB) or `ambix` | encoder |
+| `bedGainDb` | gain (−24…+30 dB) on the 4 FOA channels, equal on all four; encode (`BED_GAIN_DB`), live monitor and the level analysis honour it | encoder |
 | `stems[i].file` | the musician's recording (folded to mono) | encoder |
 | `stems[i].azimuthDeg / elevationDeg` | where the musician is **in the 360 image** | player (VR/desktop) |
 | `stems[i].gainDb` | per-take level trim (the stems are not level-matched) | player |
