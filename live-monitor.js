@@ -52,7 +52,8 @@ function parsePatch(raw) {
   const foaCh = Array.isArray(p.foaCh) && p.foaCh.length === 4 && p.foaCh.every(isCh) ? p.foaCh : [0, 1, 2, 3];
   const stemCh = (Array.isArray(p.stemCh) ? p.stemCh : []).map(c => (isCh(c) ? c : null));
   const format = p.format === 'ambix' ? 'ambix' : 'fuma';
-  return { device, channels, foaCh, stemCh, aformat: !!p.aformat, format };
+  const bedGainDb = Number.isFinite(Number(p.bedGainDb)) ? Math.min(30, Math.max(-24, Number(p.bedGainDb))) : 0;
+  return { device, channels, foaCh, stemCh, aformat: !!p.aformat, format, bedGainDb };
 }
 
 // What the device really opens with (format and channel range), as stream.sh
@@ -130,6 +131,8 @@ function buildFilter(p) {
   // A→B lands in FuMa, so the FuMa→AmbiX step always follows it.
   fc += p.aformat ? `[foasel]${A2B_FILTER},${FOA_FILTER.fuma}[foa];`
                   : `[foasel]${FOA_FILTER[p.format]}[foa];`;
+  // The encode's bed gain (stream.sh BED_GAIN_DB), so the monitor sounds like the stream.
+  if (p.bedGainDb) fc = fc.replace('[foa];', `,volume=${p.bedGainDb}dB[foa];`);
   // A musician with no channel stays as a silent channel, so channel 4+i is
   // still scene.stems[i] — same rule as the encode.
   let merge = '[foa]';
