@@ -42,7 +42,8 @@ const SECONDS = args.seconds ? +args.seconds : 0;
 //               repeats; kept for debugging the transport, not for analysis.
 const COLS = ['wall_iso', 'wall_ms', 'id', 'client_ms', 'media_s',
               'px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw',
-              'gx', 'gy', 'gz', 'zoom', 'focus', 'frame', 'capture_ms', 'server_ms', 'rec'];
+              'gx', 'gy', 'gz', 'zoom', 'focus', 'frame', 'capture_ms', 'server_ms', 'rec',
+              'lx', 'ly', 'lz', 'lqx', 'lqy', 'lqz', 'lqw', 'rx', 'ry', 'rz', 'rqx', 'rqy', 'rqz', 'rqw'];
 
 const out = fs.createWriteStream(OUT, { flags: 'w' });
 out.write(COLS.join(',') + '\n');
@@ -78,12 +79,14 @@ function row(m) {
     n(q[0]), n(q[1]), n(q[2]), n(q[3]),
     n(g[0]), n(g[1]), n(g[2]),
     n(m.z), m.f ?? '', m.frame || '', n(m.w), n(m.srv), m.rec || '',
+    ...hand(m.h && m.h.l), ...hand(m.h && m.h.r),
   ].join(',') + '\n');
   rows++;
   seen.add(m.id);
 }
 
 // Empty cell rather than the string "undefined" — pandas/R read that as NaN.
+function hand(a) { a = a || []; return [0, 1, 2, 3, 4, 5, 6].map(i => n(a[i])); }
 function n(v) { return (v === undefined || v === null) ? '' : v; }
 
 let done = false;

@@ -427,3 +427,13 @@ public class TelemetryClient : MonoBehaviour {
     async void OnApplicationQuit() { if (ws != null) await ws.Close(); }
 }
 ```
+
+## Hand / controller poses (`h`)
+
+Each sample may carry `h`: `{ "l": [x,y,z,qx,qy,qz,qw], "r": [...] }` (either side
+may be missing; the relay re-emits `null` when there is none). It is the
+controller's `gripSpace`, or, with hand tracking, the wrist joint only. It travels in the
+same frame as `p`/`q` (`room` in AR, the headset's `local-floor` in VR). The
+`hello` meta says which one: `meta.input` = `"hand"` or `"controller"`, chosen in
+the editor (Settings → VR/AR input) or with `?input=controllers|hands`.
+`recorder.js` writes it as the last 14 CSV columns (`lx…lqw`, `rx…rqw`).

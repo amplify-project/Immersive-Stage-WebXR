@@ -149,6 +149,7 @@ function createRelay({ server: hostServer = null, port = 8090, ttlMs = 5000, swe
           gaze: s.g || forwardFromQuat(s.q),        // real eye-gaze if sent, else head-forward
           z: s.z, f: s.f,
           r: s.r ?? null,                           // reaction id from the XR menu, or null
+          h: s.h ?? null,                           // {l,r} hand/controller poses [x,y,z,qx,qy,qz,qw], or null
         };
         players.set(id, { ...prev, ...rec, lastSeen: now });
         broadcast({ type: 'update', ...rec });

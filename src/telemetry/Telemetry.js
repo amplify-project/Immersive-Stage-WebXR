@@ -78,6 +78,9 @@ export class Telemetry {
     this._queue.length = 0;
   }
 
+  /** True when the next sample() will be taken: lets the caller compute extras (hand poses) only then. */
+  due() { return nowMs() >= this._nextSample - GRID_EPS_MS; }
+
   /**
    * Record one pose sample (decimated to rateHz). Safe to call every frame.
    * Reads the objects by reference — no allocation is forced on the caller.
@@ -87,8 +90,10 @@ export class Telemetry {
    * @param {number}    [focus=-1]   focused source index (-1 = none)
    * @param {number}    [mediaTime=0] media presentation time in seconds (content correlation)
    * @param {?number[]} [gaze=null]  real eye-gaze vector [x,y,z] if available; omit for head-gaze
+   * @param {?{l:?number[],r:?number[]}} [hands=null] left/right hand or controller pose,
+   *        each [x,y,z,qx,qy,qz,qw] in the same frame as `position`; sent as `h`
    */
-  sample(position, orientation, zoom = 0, focus = -1, mediaTime = 0, gaze = null) {
+  sample(position, orientation, zoom = 0, focus = -1, mediaTime = 0, gaze = null, hands = null) {
     const now = nowMs();
     if (now < this._nextSample - GRID_EPS_MS) return;   // decimation gate (hot path)
 
@@ -113,6 +118,11 @@ export class Telemetry {
       r: this._reactionAt(now),
     };
     if (gaze) s.g = [round4(gaze[0]), round4(gaze[1]), round4(gaze[2])];
+    if (hands && (hands.l || hands.r)) {
+      s.h = {};
+      if (hands.l) s.h.l = hands.l.map(round4);
+      if (hands.r) s.h.r = hands.r.map(round4);
+    }
 
     this._queue.push(s);
     if (this._queue.length > this._maxQueue) this._queue.shift();   // backpressure: keep newest

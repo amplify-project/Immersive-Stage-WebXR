@@ -107,6 +107,15 @@ function ok(msg) { console.log('  ✓ ' + msg); }
   // reading `rec === undefined` cannot tell "not recorded" from "old relay".
   if (recUpd && arUpd && arUpd.rec === null) ok('and it is null, not absent, when nobody is recording');
   else fail('rec should be null for a player that is not recording: ' + JSON.stringify(arUpd && arUpd.rec));
+  // Hand / controller poses ride on the record as `h`, null when absent.
+  recProducer.send(JSON.stringify({ b: [{ t: 2, mt: 0, p: [0, 1.6, 0], q: [0, 0, 0, 1], z: 0, f: -1,
+                                           h: { l: [0.1, 1, -0.3, 0, 0, 0, 1] } }] }));
+  await wait(150);
+  const hUpd = events.filter(e => e.type === 'update' && e.id === 'smoke-rec').pop();
+  if (hUpd && hUpd.h && hUpd.h.l && hUpd.h.l[0] === 0.1 && !hUpd.h.r) ok('hand/controller poses (h) reach the consumer');
+  else fail('h not propagated: ' + JSON.stringify(hUpd && hUpd.h));
+  if (recUpd && recUpd.h === null) ok('and h is null when the sample has none');
+  else fail('h should be null without hands: ' + JSON.stringify(recUpd && recUpd.h));
   recProducer.close();
 
   // drop producer -> expect a leave (either on close or via TTL sweep)
