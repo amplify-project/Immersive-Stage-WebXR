@@ -45,10 +45,17 @@ const COLS = ['wall_iso', 'wall_ms', 'id', 'client_ms', 'media_s',
               'gx', 'gy', 'gz', 'zoom', 'focus', 'frame', 'capture_ms', 'server_ms', 'rec',
               'lx', 'ly', 'lz', 'lqx', 'lqy', 'lqz', 'lqw', 'rx', 'ry', 'rz', 'rqx', 'rqy', 'rqz', 'rqw'];
 
+// Interactions go to a second file next to the poses: <OUT>.events.csv. They are
+// a different signal (sparse, named), and a column per kind of event in the pose
+// CSV would be mostly empty.
+const EVENT_COLS = ['wall_iso', 'wall_ms', 'id', 'client_ms', 'media_s', 'server_ms', 'frame', 'name', 'value', 'hand', 'rec'];
+const EVENTS_OUT = OUT.replace(/\.csv$/i, '') + '.events.csv';
+let evOut = null;
+
 const out = fs.createWriteStream(OUT, { flags: 'w' });
 out.write(COLS.join(',') + '\n');
 
-let rows = 0;
+let rows = 0, events = 0;
 const seen = new Set();
 
 // The player's cert is the self-signed one the headset already accepted; this
@@ -61,6 +68,7 @@ ws.on('open', () => console.error(`[rec] ${URL} → ${OUT}`));
 ws.on('message', (raw) => {
   let m; try { m = JSON.parse(raw); } catch { return; }
   if (m.type === 'update') return row(m);
+  if (m.type === 'event')  return eventRow(m);
   if (m.type === 'leave')  return console.error(`[rec] leave ${m.id}`);
   if (m.type === 'snapshot' && m.players.length)
     console.error(`[rec] already present: ${m.players.map(p => p.id).join(', ')}`);
@@ -68,6 +76,14 @@ ws.on('message', (raw) => {
 
 ws.on('close', () => finish());
 ws.on('error', (e) => { console.error('[rec] error', e.message); finish(1); });
+
+function eventRow(m) {
+  if (!evOut) { evOut = fs.createWriteStream(EVENTS_OUT, { flags: 'w' }); evOut.write(EVENT_COLS.join(',') + '\n'); }
+  const now = Date.now();
+  const q = (v) => (v === undefined || v === null) ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  evOut.write([new Date(now).toISOString(), now, m.id, n(m.t), n(m.mt), n(m.srv), m.frame || '', q(m.name), q(m.value), m.hand || '', m.rec || ''].join(',') + '\n');
+  events++;
+}
 
 function row(m) {
   const p = m.p || [], q = m.q || [], g = m.gaze || [];
@@ -92,8 +108,10 @@ function n(v) { return (v === undefined || v === null) ? '' : v; }
 let done = false;
 function finish(code = 0) {
   if (done) return; done = true;
+  if (evOut) evOut.end();
   out.end(() => {
     console.error(`[rec] ${rows} rows · ${seen.size} player(s): ${[...seen].join(', ') || '—'} → ${OUT}`);
+    if (events) console.error(`[rec] ${events} events → ${EVENTS_OUT}`);
     process.exit(code);
   });
 }

@@ -132,6 +132,20 @@ function createRelay({ server: hostServer = null, port = 8090, ttlMs = 5000, swe
       }
       if (!id || !Array.isArray(msg.b)) return;     // data frames need a prior hello
 
+      // Discrete interactions (pinch, grab, menu pick, controller button…) are
+      // their own signal, {s:'event', b:[{t,w,media_t,name,value?,hand?}]}: not
+      // poses, so they skip the pose path below and go out as {type:'event'}.
+      if (msg.s === 'event') {
+        for (const e of msg.b) {
+          if (!e || typeof e.name !== 'string') continue;
+          const prev = players.get(id) || { meta: {} };
+          broadcast({ type: 'event', id, frame: prev.frame || 'local-floor', rec: prev.rec || null,
+                      t: e.t, w: e.w, srv: clock.toServer(e.t), mt: e.media_t ?? null,
+                      name: e.name.slice(0, 64), value: e.value ?? null, hand: e.hand ?? null });
+        }
+        return;
+      }
+
       const now = Date.now();
       for (const s of msg.b) {
         const prev = players.get(id) || { meta: {} };

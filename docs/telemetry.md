@@ -437,3 +437,25 @@ same frame as `p`/`q` (`room` in AR, the headset's `local-floor` in VR). The
 `hello` meta says which one: `meta.input` = `"hand"` or `"controller"`, chosen in
 the editor (Settings → VR/AR input) or with `?input=controllers|hands`.
 `recorder.js` writes it as the last 14 CSV columns (`lx…lqw`, `rx…rqw`).
+
+## Interaction events (`event`)
+
+Discrete things the participant does travel as their own signal, next to `pose`,
+not as columns of it: `{ "s": "event", "b": [{ "t", "w", "media_t", "name", "value"?, "hand"? }] }`.
+Every one is kept (no decimation), stamped with the media time, and sent with the
+same connection and token as the poses. The player sends:
+
+| `name` | `value` | when |
+|---|---|---|
+| `select` | musician name, `closeup` or `none` | a pinch tap or the trigger, on what the pointer was on |
+| `hold` | — | a held pinch/trigger (opens the menu) |
+| `grab_start`, `grab_end` | musician name | placing a musician (scene adjust) |
+| `menu_pick` | the item id (`reaction:clap`, `adjust`, `exit`, …) | a menu button |
+| `reaction` | the reaction id | an emoji reaction (also still in `r` of the poses for ~3 s) |
+| `button_down`, `button_up` | `trigger`, `squeeze`, `thumbstick`, `a`, `b`, `x`, `y` | a controller button (not hands) |
+
+`hand` is `left` or `right` when the event has one. The local relay re-emits each as
+`{ "type": "event", id, frame, rec, t, w, srv, mt, name, value, hand }` and
+`recorder.js` writes them to `<out>.events.csv` (`wall_iso, wall_ms, id, client_ms,
+media_s, server_ms, frame, name, value, hand, rec`), next to the pose CSV. The XR-telemetry
+gateway stores them as the `event` signal.

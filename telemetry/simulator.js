@@ -96,6 +96,16 @@ class SimClient {
 
     const s = { t: +(Date.now() - this.t0).toFixed(1), w: Date.now(), mt: round4(dt), p, q, z: round4(z), f, h };
     this.ws.send(JSON.stringify({ b: [s] }));
+
+    // Now and then, an interaction: a select on a musician, a grab, a button.
+    if (Math.floor(dt) !== this._lastEv && Math.floor(dt) % 4 === this.idx % 4) {
+      this._lastEv = Math.floor(dt);
+      const name = ['SAX', 'DR', 'KEY', 'none'][Math.floor(dt / 4) % 4];
+      const hand = this.idx % 2 ? 'left' : 'right';
+      const ev = (n, v) => this.ws.send(JSON.stringify({ s: 'event', b: [{ t: s.t, w: Date.now(), media_t: s.mt, name: n, value: v, hand }] }));
+      ev('select', name);
+      if (name !== 'none') ev('button_down', 'trigger');
+    }
   }
 
   // drop and rejoin shortly after (presence leave/join test)

@@ -283,7 +283,7 @@ function initThree() {
     pick: (o, d) => pickStem(o, d),
     targetPos: xrStemWorldPos,
     onTap: xrSelect,
-    onHold: xrOpenMenu,
+    onHold: (src) => { telEvent('hold', null, src?.handedness); xrOpenMenu(); },
     menu: xrMenu,
     grab: markGrabXR,
     hidden: XR_NO_RAY,
@@ -2848,6 +2848,7 @@ async function enterXR() {
             // setZoomNormalized() acaba de recalcular los pesos, así que el foco es
             // el de este frame.
             // A musician zoomed in by a pinch is the focus wherever the head is.
+            telemetryButtons(frame.session);
             telemetry?.sample(pos, q, zoomN,
                               xrZoomStem >= 0 ? xrZoomStem : (engine?.getFocusedStem(0.3) ?? -1),
                               videoEl?.currentTime || 0, null,
@@ -3328,7 +3329,43 @@ function lockARFocus(i) {
 //       appears beside them; on the pinned one or on nothing → unpin, and it
 //       goes. On the close-up → it grows / shrinks back.
 //   Either mode: a LEFT-hand pinch tap opens the reaction bar (see below).
+// ── Interaction events (telemetry signal `event`, next to the poses) ─────────
+// Discrete things the participant does: select (pinch / trigger) on a musician,
+// the close-up or nothing; hold (opens the menu); grab start/end; menu choices;
+// reactions; controller buttons. Each carries the media time and, when it has
+// one, the hand. Nothing is sent when telemetry is off.
+function telEvent(name, value = null, hand = null) {
+  telemetry?.event(name, value, { hand, mediaTime: videoEl?.currentTime || 0 });
+}
+function telTargetName(target) {
+  if (target === CLOSEUP_TARGET) return 'closeup';
+  if (target == null || target < 0) return 'none';
+  return engine?.stemName(target) ?? String(target);
+}
+// Controller buttons, edge-detected every frame (a press is shorter than a
+// telemetry sample). Standard xr-standard order; 4/5 are A/B on the right
+// controller and X/Y on the left. Axes (the thumbstick) are continuous: not events.
+const _btnPrev = new Map();
+const _BTN = ['trigger', 'squeeze', 'touchpad', 'thumbstick'];
+function telemetryButtons(session) {
+  if (!telemetry) return;
+  for (const src of session.inputSources) {
+    const gp = src.gamepad, h = src.handedness;
+    if (!gp || (h !== 'left' && h !== 'right')) continue;
+    let prev = _btnPrev.get(h);
+    if (!prev) _btnPrev.set(h, prev = []);
+    for (let i = 0; i < gp.buttons.length; i++) {
+      const down = gp.buttons[i].pressed;
+      if (down === !!prev[i]) continue;
+      prev[i] = down;
+      const name = _BTN[i] ?? (i === 4 ? (h === 'left' ? 'x' : 'a') : i === 5 ? (h === 'left' ? 'y' : 'b') : 'button' + i);
+      telEvent(down ? 'button_down' : 'button_up', name, h);
+    }
+  }
+}
+
 function xrSelect(target, src) {
+  telEvent('select', telTargetName(target), src?.handedness);
   // The LEFT hand is the reactions hand, in VR and AR: a pinch tap opens (or
   // closes) the four-reaction bar. Pinning/unpinning and zoom are the right
   // hand's (in AR, pinch the pinned one or nothing to unpin).
@@ -3526,7 +3563,7 @@ function saveStem(i) {
 const markGrabXR = {
   can: i => (STEM_MARKS && !!xrSession && engine && i < engine.stemCount) ||
             (sceneAdjust && !!arSession && !!arSources[i]),
-  start: (i) => { markGrab = i; arGrabDist = null; },
+  start: (i, src) => { markGrab = i; arGrabDist = null; telEvent('grab_start', telTargetName(i), src?.handedness); },
   move: (i, o, d, src) => {
     if (arSession) return arGrabMove(i, o, d, src);
     setStemFromDir(i, sphereDir(o, d));
@@ -3534,7 +3571,7 @@ const markGrabXR = {
     if (gp && gp.axes.length >= 4 && Math.abs(gp.axes[3]) > 0.15)
       setStemHit(i, stemHitDeg(i) - gp.axes[3] * 0.25);      // stick forward = bigger
   },
-  end: (i) => { markGrab = -1; if (arSession) saveStemAR(i); else saveStem(i); },
+  end: (i, src) => { markGrab = -1; telEvent('grab_end', telTargetName(i), src?.handedness); if (arSession) saveStemAR(i); else saveStem(i); },
 };
 
 // ── Adjust scene (XR menu) ──────────────────────────────────────────────────
@@ -3775,6 +3812,7 @@ function xrSendReaction(rid) {
   const bar = xrMenu.row;
   if (!telemetry) { if (bar) xrMenu.setItems(reactionBarItems(), 'Not sent: telemetry is off', { row: true }); else xrShowReactions('Not sent: telemetry is off'); return; }
   const hold = telemetryCfg?.reactionHoldMs;
+  telEvent('reaction', r.id);
   telemetry.setReaction(r.id, Number.isFinite(+hold) && hold !== '' && hold != null ? +hold : 3000);
   voice?.mark('reaction:' + r.id);   // en la grabación de voz también, si la hay
   if (bar) {
@@ -3786,6 +3824,7 @@ function xrSendReaction(rid) {
 }
 
 function xrMenuChoose(id) {
+  telEvent('menu_pick', id);
   if (id === 'back')  { xrOpenMenuInPlace(); return; }
   if (id.startsWith('reaction:')) { xrSendReaction(id.slice(9)); return; }
   xrMenu.close();
@@ -4719,6 +4758,7 @@ async function enterAR() {
           // El zoom sigue siendo 0: en AR no existe, y mandar otra cosa mentiría
           // al consumidor sobre en qué rango leer `z`.
           const [tp, tq] = arTelemetryPose(pose);
+          telemetryButtons(frame.session);
           telemetry?.sample(tp, tq, 0, updateARFocus(time), videoEl?.currentTime || 0, null,
                             telemetry.due() ? telemetryHands(frame, refSpace, true) : null);
           pointer.update(frame, refSpace);
