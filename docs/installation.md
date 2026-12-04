@@ -17,6 +17,19 @@ development checkout the README's *Quick start* is enough.
 | **arecord** | Live: listing USB audio devices in the editor. | `alsa-utils` |
 | **AWS CLI** + credentials | Live: publishing to S3 (`upload-s3.sh`). Not needed for local output. | below |
 
+## Internet is only needed to install
+
+Once the repository and the npm package are in place, the capture machine and the
+headsets run on a LAN with **no internet**. The pages load nothing from a CDN or
+from Google Fonts: Shaka Player, numeric, spherical-harmonic-transform, mp4box, the
+fonts, three.js, Spark and Omnitone are all in `src/vendor/`, each with its licence
+(see `THIRD-PARTY.md`). The only thing that still needs a connection is publishing
+to S3 / CloudFront, and only when a bucket is set in the editor.
+
+If you add a library, vendor it into `src/vendor/` instead of a `<script src="https://…">`.
+`tools/check-offline.sh` fails when a page or module goes back to an external URL, so it
+is worth running before a release.
+
 ## Steps
 
 Ubuntu 22.04 / 24.04 LTS. Hardware sizing is in
