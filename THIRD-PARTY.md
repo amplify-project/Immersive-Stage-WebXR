@@ -8,18 +8,24 @@ so the player still works without network access to them.
 
 Every licence below is compatible with releasing this code under GPLv3.
 
-## Loaded from a CDN at runtime
+## Libraries the pages load (all vendored, in `src/vendor/`)
 
 | Component | Version | Where | Licence |
 |---|---|---|---|
-| [Shaka Player](https://github.com/shaka-project/shaka-player) | 4.3.6 | `index.html` — DASH playback | Apache-2.0 |
+| [Shaka Player](https://github.com/shaka-project/shaka-player) | 4.3.6 (`shaka/`) | `index.html` — DASH playback | Apache-2.0 |
 | [three.js](https://github.com/mrdoob/three.js) | r186 (vendored, `src/vendor/three/`) | `index.html`, `editor.html` — rendering and WebXR | MIT |
 | [Spark](https://github.com/sparkjsdev/spark), World Labs | 2.2.0 (vendored, `src/vendor/spark/`) | Gaussian splats in AR, loaded only when a scene uses one | MIT |
-| [numeric.js](https://github.com/sloisel/numeric) | 1.2.6 | `index.html` — matrix maths for the ambisonic rotator | MIT |
-| [spherical-harmonic-transform](https://github.com/polarch/Spherical-Harmonic-Transform-JS), Archontis Politis | 0.1.1 | `index.html` — spherical-harmonic rotation matrices (`sht.getSHrotMtx` in `HOASTRotator.js`) | BSD-3-Clause |
-| [mp4box.js](https://github.com/gpac/mp4box.js), GPAC | 0.5.2 | close-ups decoded with WebCodecs (`src/app/closeup-wc.js`) | BSD-3-Clause |
+| [numeric.js](https://github.com/sloisel/numeric) | 1.2.6 (`numeric/`) | `index.html` — matrix maths for the ambisonic rotator | MIT |
+| [spherical-harmonic-transform](https://github.com/polarch/Spherical-Harmonic-Transform-JS), Archontis Politis | 0.1.1 (`sht/`) | `index.html` — spherical-harmonic rotation matrices (`sht.getSHrotMtx` in `HOASTRotator.js`) | BSD-3-Clause |
+| [mp4box.js](https://github.com/gpac/mp4box.js), GPAC | 0.5.2 (`mp4box/`) | close-ups decoded with WebCodecs (`src/app/closeup-wc.js`) | BSD-3-Clause |
 
-Pinning is deliberate: three.js is vendored, not taken from a CDN, and moving it
+None of them comes from a CDN any more, so a LAN with no internet works (the
+server never needed it; the browser did). The licence of each sits next to its
+file. `tools/check-offline.sh` fails if a page goes back to an external URL.
+Fonts: Space Mono and DM Sans (SIL OFL 1.1), `src/vendor/fonts/` — Google serves
+them as TrueType, so they are kept as `.ttf`.
+
+Pinning is deliberate: three.js is vendored and moving it
 is a change to test on a headset, not a version bump. It went from r128 to r186
 so that Spark (which needs three >= 0.180) could be added; the colour and light
 changes that implies are noted in the commit.

@@ -20,7 +20,9 @@
 //
 // See docs/closeup-panel.md §11.
 
-const MP4BOX_URL = 'https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js';
+// Vendored (offline): resolved against this module, not the page, so it holds under
+// any page or URL prefix (the CDN demo lives under /demo/).
+const MP4BOX_URL = new URL('../vendor/mp4box/mp4box.all.min.js', import.meta.url).href;
 const AHEAD_S = 2.5;      // keep segments fetched this far past the 360's time
 const MAX_AHEAD = 4;      // decoded frames held ahead of it: hardware decoders have small
                           // output pools, and a decoder whose frames are all held stalls
