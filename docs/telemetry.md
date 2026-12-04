@@ -434,8 +434,8 @@ Each sample may carry `h`: `{ "l": [x,y,z,qx,qy,qz,qw], "r": [...] }` (either si
 may be missing; the relay re-emits `null` when there is none). It is the
 controller's `gripSpace`, or, with hand tracking, the wrist joint only. It travels in the
 same frame as `p`/`q` (`room` in AR, the headset's `local-floor` in VR). The
-`hello` meta says which one: `meta.input` = `"hand"` or `"controller"`, chosen in
-the editor (Settings → VR/AR input) or with `?input=controllers|hands`.
+`hello` meta says which one (`meta.input`, below); what is asked for is chosen in
+the editor (Settings → VR/AR input) or with `?input=controllers|hands`, hands by default.
 `recorder.js` writes it as the last 14 CSV columns (`lx…lqw`, `rx…rqw`).
 
 `meta.input` is what the headset actually gives, not what was asked: `hand`, `controller`, `both` or `none` (no source yet), re-sent when the sources change (controllers often show up a moment after the session starts). `meta.input_requested` is what the editor or `?input=` chose (`hand` | `controller`); if the two differ, the headset overrode it (hand tracking off in its settings, a controller picked up…).

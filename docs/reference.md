@@ -78,6 +78,7 @@ musician + zoom in**, their stem appears from its position.
 | `?cuwc=0` | Close-ups through a second Shaka + playbackRate sync instead of WebCodecs (the fallback). `?cuoffset=ms` trims a constant close-up offset in the WebCodecs path. |
 | `?aim=hand` | Aim with each hand's system ray instead of the head. Default: look at a musician and pinch; a glow sits on the musician you look at, no reticle. |
 | `?vrzoom=move` | In VR, a pinch on a musician moves the 360 sphere towards them again (the old zoom). Default: the 360 stays still and the pinch zoom is audio spotlight + close-up panel only; crop close-ups and the stick still move it. |
+| `?input=controllers` / `?input=hands` | Which input the headset is asked for in VR/AR. Controllers: trigger selects, grip pose per hand, buttons as telemetry events. Hands (default): hand tracking, pinch. Over `scene.input.xr` (the editor's Settings → VR/AR input). `?nojoints=1` also means controllers. |
 | `?noray=1` / `?nojoints=1` / `?xrfps=72` / `?fovea=1` | VR perf experiments: hide the hand ray, the joints; ask a frame rate; fixed foveation. |
 
 ---
@@ -173,6 +174,13 @@ THIRD-PARTY.md          Libraries, vendored files and derived code, with licence
   // How far the ambisonic mic was turned from the camera when recording. Rotates
   // the FOA bed only, never the stems. Override live with ?ayaw= / ?amirror=.
   "alignment": { "yawOffsetDeg": 0, "mirror": false },
+  // Gain (dB, -24…+30) applied by the encode to the four FOA channels, equal on all
+  // four so the direction does not move; stream.sh BED_GAIN_DB. The editor's live
+  // monitor and the bed analysis honour it. Default 0 (omitted).
+  "bedGainDb": 0,
+  // What the headset is asked for in VR/AR: "hands" (default, hand tracking) or
+  // "controllers". The URL's ?input= wins. See docs/telemetry.md for what is sent.
+  "input": { "xr": "hands" },
   // Distance attenuation per source, and smoothing for positions pushed in from
   // outside (AR tracking). Only audible in AR: in 360 the sources ride a sphere
   // fixed to your head, always at the same distance.
