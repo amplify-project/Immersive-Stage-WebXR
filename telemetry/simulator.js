@@ -33,6 +33,7 @@ const INGEST   = EXTERNAL || `ws://localhost:${PORT}/ingest`;
 // ── one simulated player ──────────────────────────────────────────────
 class SimClient {
   constructor(i, total) {
+    this.idx = i;
     this.id = `sim-${String(i + 1).padStart(2, '0')}`;
     // seat: spread clients along an arc so Unity sees them at distinct spots
     const ang = (i / Math.max(1, total - 1) - 0.5) * (Math.PI * 0.6);   // ±54°
@@ -54,7 +55,7 @@ class SimClient {
     ws.on('open', () => {
       // El frame acompaña al modo, como en el player: sala en AR, local-floor en VR.
       ws.send(JSON.stringify({ hello: this.id, meta: { ua: 'simulator', mode: this.mode,
-        frame: this.mode === 'ar' ? 'room' : 'local-floor' } }));
+        frame: this.mode === 'ar' ? 'room' : 'local-floor', input: 'controller' } }));
       this.timer = setInterval(() => this.tick(), 1000 / RATE);
     });
     // Contestar la sonda de reloj, como el player: sin esto el relay no puede
@@ -86,7 +87,14 @@ class SimClient {
     const z = Math.max(0, Math.sin(dt * 0.2 + this.phase));
     const f = z > 0.6 ? Math.floor((dt * 0.25 + this.phase) % 6) : -1;
 
-    const s = { t: +(Date.now() - this.t0).toFixed(1), w: Date.now(), mt: round4(dt), p, q, z: round4(z), f };
+    // Hands/controllers (h): each side swings in front of the body, so a consumer
+    // has something to draw. [x,y,z,qx,qy,qz,qw], same frame as the head. One
+    // client in four loses its left hand now and then, to see an absent side.
+    const swing = Math.sin(dt * 1.3 + this.phase) * 0.15;
+    const h = { r: [round4(p[0] + 0.25), round4(p[1] - 0.35), round4(p[2] - 0.30 + swing), 0, 0, 0, 1] };
+    if (!(this.idx % 4 === 0 && Math.floor(dt / 3) % 2)) h.l = [round4(p[0] - 0.25), round4(p[1] - 0.35), round4(p[2] - 0.30 - swing), 0, 0, 0, 1];
+
+    const s = { t: +(Date.now() - this.t0).toFixed(1), w: Date.now(), mt: round4(dt), p, q, z: round4(z), f, h };
     this.ws.send(JSON.stringify({ b: [s] }));
   }
 
