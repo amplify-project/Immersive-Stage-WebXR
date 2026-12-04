@@ -438,6 +438,8 @@ same frame as `p`/`q` (`room` in AR, the headset's `local-floor` in VR). The
 the editor (Settings → VR/AR input) or with `?input=controllers|hands`.
 `recorder.js` writes it as the last 14 CSV columns (`lx…lqw`, `rx…rqw`).
 
+`meta.input` is what the headset actually gives, not what was asked: `hand`, `controller`, `both` or `none` (no source yet), re-sent when the sources change (controllers often show up a moment after the session starts). `meta.input_requested` is what the editor or `?input=` chose (`hand` | `controller`); if the two differ, the headset overrode it (hand tracking off in its settings, a controller picked up…).
+
 ## Interaction events (`event`)
 
 Discrete things the participant does travel as their own signal, next to `pose`,

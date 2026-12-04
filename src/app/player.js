@@ -338,6 +338,31 @@ function telemetrySetMode(mode) {
 }
 
 // Leaving VR/AR: back to the screen view if this page reports it, else silence.
+// What the headset actually gives, as opposed to what we asked for. Asking for
+// hand tracking does not guarantee hands (the headset setting may be off, or a
+// controller picked up), so the hello says what is there: `input` is 'hand',
+// 'controller', 'both' or 'none' (no source yet), and `input_requested` what the
+// editor / URL chose. It is re-sent whenever the sources change — the
+// controllers often appear a moment after the session starts.
+function telemetryTrackInput(session) {
+  if (!telemetry || !session) return;
+  const kind = () => {
+    let hand = false, pad = false;
+    for (const src of session.inputSources) { if (src.hand) hand = true; else if (src.gamepad) pad = true; }
+    return hand && pad ? 'both' : hand ? 'hand' : pad ? 'controller' : 'none';
+  };
+  const requested = xrInputMode() === 'hands' ? 'hand' : 'controller';
+  let last = null;
+  const update = () => {
+    const k = kind();
+    if (k === last) return;
+    last = k;
+    telemetry?.setMeta({ input: k, input_requested: requested });
+  };
+  update();
+  session.addEventListener('inputsourceschange', update);   // dies with the session
+}
+
 function telemetryLeaveXR() {
   if (telemetryScreen) telemetrySetMode('screen');
   else telemetry?.stop();
@@ -2718,7 +2743,7 @@ async function enterXR() {
 
     // frame: en qué marco viajan p/q. En VR es el del propio casco (ver arTelemetryPose).
     telemetrySetMode('vr');
-    telemetry?.setMeta({ input: xrInputMode() === 'hands' ? 'hand' : 'controller' });
+    telemetryTrackInput(xrSession);
     voice?.mark('enter-vr');
 
     document.getElementById('xr-btn').textContent = 'EXIT VR';
@@ -4632,7 +4657,7 @@ async function enterAR() {
     sharedGroup.matrixWorldNeedsUpdate = true;
     // 'room': mismo marco que stem.ar y que las posiciones que publicarán las cámaras.
     telemetrySetMode('ar');
-    telemetry?.setMeta({ input: xrInputMode() === 'hands' ? 'hand' : 'controller' });
+    telemetryTrackInput(arSession);
     voice?.mark('enter-ar');
     renderer.setClearAlpha(0);                    // deja ver el passthrough
     document.getElementById('ar-btn').textContent = 'EXIT AR';
