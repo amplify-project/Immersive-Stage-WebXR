@@ -107,6 +107,27 @@ function ok(msg) { console.log('  ✓ ' + msg); }
   // reading `rec === undefined` cannot tell "not recorded" from "old relay".
   if (recUpd && arUpd && arUpd.rec === null) ok('and it is null, not absent, when nobody is recording');
   else fail('rec should be null for a player that is not recording: ' + JSON.stringify(arUpd && arUpd.rec));
+  // Hand / controller poses ride on the record as `h`, null when absent.
+  recProducer.send(JSON.stringify({ b: [{ t: 2, mt: 0, p: [0, 1.6, 0], q: [0, 0, 0, 1], z: 0, f: -1,
+                                           h: { l: [0.1, 1, -0.3, 0, 0, 0, 1] } }] }));
+  await wait(150);
+  const hUpd = events.filter(e => e.type === 'update' && e.id === 'smoke-rec').pop();
+  if (hUpd && hUpd.h && hUpd.h.l && hUpd.h.l[0] === 0.1 && !hUpd.h.r) ok('hand/controller poses (h) reach the consumer');
+  else fail('h not propagated: ' + JSON.stringify(hUpd && hUpd.h));
+  if (recUpd && recUpd.h === null) ok('and h is null when the sample has none');
+  else fail('h should be null without hands: ' + JSON.stringify(recUpd && recUpd.h));
+  // Interactions are their own signal: {s:'event'} → {type:'event'}, never a pose.
+  recProducer.send(JSON.stringify({ s: 'event', b: [
+    { t: 3, w: 1000, media_t: 12.5, name: 'select', value: 'SAX', hand: 'right' },
+    { t: 4, w: 1001, media_t: 12.6, name: 'button_down', value: 'trigger', hand: 'left' },
+    { value: 'no-name' }] }));
+  await wait(150);
+  const evs = events.filter(e => e.type === 'event' && e.id === 'smoke-rec');
+  if (evs.length === 2 && evs[0].name === 'select' && evs[0].value === 'SAX' && evs[0].hand === 'right' && evs[0].mt === 12.5 && evs[1].value === 'trigger')
+    ok('events reach the consumer as their own signal (name, value, hand, media time; nameless dropped)');
+  else fail('events not propagated: ' + JSON.stringify(evs));
+  if (!events.some(e => e.type === 'update' && e.id === 'smoke-rec' && e.t === 3)) ok('and an event never shows up as a pose');
+  else fail('an event was treated as a pose');
   recProducer.close();
 
   // drop producer -> expect a leave (either on close or via TTL sweep)

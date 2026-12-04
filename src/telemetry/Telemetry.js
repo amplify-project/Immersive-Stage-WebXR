@@ -15,6 +15,7 @@
 // Wire protocol (client -> relay), one JSON frame per WebSocket message:
 //   hello : {"hello":"<playerId>","meta":{...}}                 // once per connection
 //   data  : {"b":[{t,w,mt,p:[x,y,z],q:[x,y,z,w],z,f,r[,g]}, ...]} // batched samples
+//   event : {"s":"event","b":[{t,w,media_t,name[,value][,hand]}, ...]}  // interactions, own signal
 // The relay derives head-forward gaze from q (or uses g if real eye-tracking
 // is present) and re-emits to consumers. See docs/telemetry.md for that side.
 
@@ -43,6 +44,7 @@ export class Telemetry {
     this._ws = null;
     this._queue = [];
     this._nextSample = 0;
+    this._events = [];               // see event(): not decimated, sent as their own signal
     this._reaction = null;           // see setReaction()
     this._reactionUntil = 0;
     this._flushTimer = null;
@@ -76,7 +78,11 @@ export class Telemetry {
     this._flush();
     if (this._ws) { try { this._ws.close(); } catch (_) { /* already gone */ } this._ws = null; }
     this._queue.length = 0;
+    this._events.length = 0;
   }
+
+  /** True when the next sample() will be taken: lets the caller compute extras (hand poses) only then. */
+  due() { return nowMs() >= this._nextSample - GRID_EPS_MS; }
 
   /**
    * Record one pose sample (decimated to rateHz). Safe to call every frame.
@@ -87,8 +93,10 @@ export class Telemetry {
    * @param {number}    [focus=-1]   focused source index (-1 = none)
    * @param {number}    [mediaTime=0] media presentation time in seconds (content correlation)
    * @param {?number[]} [gaze=null]  real eye-gaze vector [x,y,z] if available; omit for head-gaze
+   * @param {?{l:?number[],r:?number[]}} [hands=null] left/right hand or controller pose,
+   *        each [x,y,z,qx,qy,qz,qw] in the same frame as `position`; sent as `h`
    */
-  sample(position, orientation, zoom = 0, focus = -1, mediaTime = 0, gaze = null) {
+  sample(position, orientation, zoom = 0, focus = -1, mediaTime = 0, gaze = null, hands = null) {
     const now = nowMs();
     if (now < this._nextSample - GRID_EPS_MS) return;   // decimation gate (hot path)
 
@@ -113,9 +121,36 @@ export class Telemetry {
       r: this._reactionAt(now),
     };
     if (gaze) s.g = [round4(gaze[0]), round4(gaze[1]), round4(gaze[2])];
+    if (hands && (hands.l || hands.r)) {
+      s.h = {};
+      if (hands.l) s.h.l = hands.l.map(round4);
+      if (hands.r) s.h.r = hands.r.map(round4);
+    }
 
     this._queue.push(s);
     if (this._queue.length > this._maxQueue) this._queue.shift();   // backpressure: keep newest
+    if (this._flushMs <= 0) this._flush();
+  }
+
+  /**
+   * A discrete interaction (pinch, grab, menu choice, a controller button…) as
+   * its own signal, `event`, next to `pose` — never folded into the pose rate:
+   * every one is kept, and it carries the media time so it lines up with the
+   * poses and the audio. Buffered (capped) while offline, like the poses.
+   * @param {string}  name         e.g. 'select', 'grab_start', 'menu_pick', 'button_down'
+   * @param {?(string|number)} [value=null]  what it acted on, e.g. a musician name
+   * @param {object}  [o]
+   * @param {string}  [o.hand]     'left' | 'right'
+   * @param {number}  [o.mediaTime] media presentation time in seconds
+   */
+  event(name, value = null, { hand = null, mediaTime = 0 } = {}) {
+    if (this._stopped) return;
+    const now = nowMs();
+    const e = { t: Math.round(now * 10) / 10, w: Date.now(), media_t: round(mediaTime, 3), name: String(name) };
+    if (value != null) e.value = typeof value === 'number' ? value : String(value);
+    if (hand) e.hand = hand;
+    this._events.push(e);
+    if (this._events.length > this._maxQueue) this._events.shift();
     if (this._flushMs <= 0) this._flush();
   }
 
@@ -187,7 +222,13 @@ export class Telemetry {
   }
 
   _flush() {
-    if (!this._queue.length || !this._isOpen()) return;   // stay buffered (capped) until reconnect
+    if (!this._isOpen()) return;                          // stay buffered (capped) until reconnect
+    if (this._events.length) {
+      const ev = this._events;
+      this._events = [];
+      this._send({ s: 'event', b: ev });
+    }
+    if (!this._queue.length) return;
     const batch = this._queue;
     this._queue = [];
     this._send({ b: batch });

@@ -521,6 +521,19 @@
       <div class="small" id="telLinks" style="margin-top:6px"></div>
     </details>
 
+    <details class="fold" id="inputFold">
+      <summary>VR/AR input<span class="who small" id="inputWho"></span></summary>
+      <p class="hint">What the headset gives the player. <b>Hands</b>: hand tracking, pinch to select (no
+        controllers needed). <b>Controllers</b>: the Quest controllers, trigger to select, with a steady
+        pose reading for each hand. Players that are already open pick it up when they reload
+        (<code>?input=controllers</code> on the URL overrides it).</p>
+      <label>Input</label>
+      <select id="xrInput">
+        <option value="hands">Hands (hand tracking)</option>
+        <option value="controllers">Controllers</option>
+      </select>
+    </details>
+
     <details class="fold" id="voiceFold">
       <summary>Voice recording<span class="who small" id="voiceWho"></span></summary>
       <p class="hint">Records what each participant says while inside (think-aloud), on this server, in Opus
@@ -1970,6 +1983,8 @@ function renderSettings() {
   else if (target === 'remote' && location.protocol === 'https:' && /^ws:\/\//i.test(t.url || ''))
     links += ` · <span style="color:var(--warn)">ws:// from an https page: the browser will block it, use wss://</span>`;
   $('telLinks').innerHTML = links;
+  $('xrInput').value = (scene.input && scene.input.xr) === 'controllers' ? 'controllers' : 'hands';
+  $('inputWho').textContent = $('xrInput').value;
   $('voiceOn').checked = !!(scene.voice && scene.voice.enabled);
   $('voiceWho').textContent = $('voiceOn').checked ? 'on' : 'off';
 }
@@ -2014,6 +2029,10 @@ function bindSettings() {
   });
   text('telToken', 'token');
   text('telSession', 'session', v => v.replace(/[^\w.-]+/g, '-'));
+  $('xrInput').onchange = e => {
+    scene.input = Object.assign({}, scene.input, { xr: e.target.value });
+    saveSettings(e.target.value === 'controllers' ? 'VR/AR input: controllers' : 'VR/AR input: hands');
+  };
   $('voiceOn').onchange = e => {
     scene.voice = Object.assign({}, scene.voice, { enabled: e.target.checked });
     saveSettings(e.target.checked ? 'Voice recording ON — players ask for the mic when they enter' : 'Voice recording off');

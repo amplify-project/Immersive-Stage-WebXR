@@ -158,7 +158,17 @@ const XR_NO_RAY    = new URLSearchParams(location.search).get('noray') === '1';
 //   ?aim=hand    aim with each hand's system ray instead of the head (default:
 //                look at a musician and pinch).
 const XR_AIM       = new URLSearchParams(location.search).get('aim') === 'hand' ? 'hand' : 'head';
-const HAND_FEATS   = XR_NO_JOINTS ? [] : ['hand-tracking'];
+//   ?input=controllers | hands   which inputs the headset gives us. The editor's
+//                Settings card writes scene.input.xr; the URL wins over it.
+//                Without 'hand-tracking' the Quest hands the session its
+//                controllers (tracked-pointer + gamepad: select = trigger).
+let inputCfg = null;                 // bloque input de scene.json
+function xrInputMode() {
+  const q = new URLSearchParams(location.search).get('input');
+  const v = q || (inputCfg && inputCfg.xr);
+  return v === 'controllers' || XR_NO_JOINTS ? 'controllers' : 'hands';
+}
+const handFeats = () => xrInputMode() === 'hands' ? ['hand-tracking'] : [];
 
 // Headroom experiments. With hands in view and the head turning fast, the
 // Quest's own hand tracking competes with us for the same CPU/GPU, and the
@@ -273,7 +283,7 @@ function initThree() {
     pick: (o, d) => pickStem(o, d),
     targetPos: xrStemWorldPos,
     onTap: xrSelect,
-    onHold: xrOpenMenu,
+    onHold: (src) => { telEvent('hold', null, src?.handedness); xrOpenMenu(); },
     menu: xrMenu,
     grab: markGrabXR,
     hidden: XR_NO_RAY,
@@ -328,6 +338,31 @@ function telemetrySetMode(mode) {
 }
 
 // Leaving VR/AR: back to the screen view if this page reports it, else silence.
+// What the headset actually gives, as opposed to what we asked for. Asking for
+// hand tracking does not guarantee hands (the headset setting may be off, or a
+// controller picked up), so the hello says what is there: `input` is 'hand',
+// 'controller', 'both' or 'none' (no source yet), and `input_requested` what the
+// editor / URL chose. It is re-sent whenever the sources change — the
+// controllers often appear a moment after the session starts.
+function telemetryTrackInput(session) {
+  if (!telemetry || !session) return;
+  const kind = () => {
+    let hand = false, pad = false;
+    for (const src of session.inputSources) { if (src.hand) hand = true; else if (src.gamepad) pad = true; }
+    return hand && pad ? 'both' : hand ? 'hand' : pad ? 'controller' : 'none';
+  };
+  const requested = xrInputMode() === 'hands' ? 'hand' : 'controller';
+  let last = null;
+  const update = () => {
+    const k = kind();
+    if (k === last) return;
+    last = k;
+    telemetry?.setMeta({ input: k, input_requested: requested });
+  };
+  update();
+  session.addEventListener('inputsourceschange', update);   // dies with the session
+}
+
 function telemetryLeaveXR() {
   if (telemetryScreen) telemetrySetMode('screen');
   else telemetry?.stop();
@@ -1550,6 +1585,7 @@ async function setupFOA() {
         if (_sc.ar) arCfg = _sc.ar;
         if (_sc.telemetry) telemetryCfg = _sc.telemetry;
         if (_sc.voice) voiceCfg = _sc.voice;
+        if (_sc.input) inputCfg = _sc.input;
         if (_sc.debug) enableDebugMode();
       }
     } catch (_) { /* sin escena → DEFAULT_STEMS */ }
@@ -2697,7 +2733,7 @@ async function enterXR() {
 
     xrSession = await navigator.xr.requestSession('immersive-vr', {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['bounded-floor', ...HAND_FEATS],
+      optionalFeatures: ['bounded-floor', ...handFeats()],
     });
 
     renderer.xr.setReferenceSpaceType('local-floor');
@@ -2707,6 +2743,7 @@ async function enterXR() {
 
     // frame: en qué marco viajan p/q. En VR es el del propio casco (ver arTelemetryPose).
     telemetrySetMode('vr');
+    telemetryTrackInput(xrSession);
     voice?.mark('enter-vr');
 
     document.getElementById('xr-btn').textContent = 'EXIT VR';
@@ -2836,9 +2873,11 @@ async function enterXR() {
             // setZoomNormalized() acaba de recalcular los pesos, así que el foco es
             // el de este frame.
             // A musician zoomed in by a pinch is the focus wherever the head is.
+            telemetryButtons(frame.session);
             telemetry?.sample(pos, q, zoomN,
                               xrZoomStem >= 0 ? xrZoomStem : (engine?.getFocusedStem(0.3) ?? -1),
-                              videoEl?.currentTime || 0);
+                              videoEl?.currentTime || 0, null,
+                              telemetry.due() ? telemetryHands(frame, refSpace, false) : null);
 
             // Centrar la esfera en la cabeza y desplazarla EN CONTRA de la vista
             // para "acercar" lo que miras (xrZoomDist = 0 → solo centrada).
@@ -2951,18 +2990,50 @@ const _telR = new THREE.Quaternion();
 // el oyente está en el centro de la esfera. El hello lleva `frame` para que el
 // consumidor sepa cuál de los dos marcos está recibiendo.
 const _telPair = [_telP, _telQ];     // se devuelve siempre el mismo par: sin basura por frame
-function arTelemetryPose(pose) {
-  const p = pose.transform.position, q = pose.transform.orientation;
-  _telP.set(p.x, p.y, p.z);
-  roomGroup.worldToLocal(_telP);                 // usa matrixWorld: actualizarla antes
+const _telHP = new THREE.Vector3(), _telHQ = new THREE.Quaternion();   // propios de las manos: no pisar la cabeza
+function arTelemetryXform(p, q, outP = _telP, outQ = _telQ) {
+  outP.set(p.x, p.y, p.z);
+  roomGroup.worldToLocal(outP);                  // usa matrixWorld: actualizarla antes
   // La rotación, en MUNDO y no la local. `roomGroup.quaternion` es su giro
   // respecto al padre, y mientras el padre fue la escena las dos eran la misma
   // cosa; desde que cuelga de sharedGroup (el marco común entre cascos) ya no, y
   // usar la local metía el giro del marco compartido en cada muestra — justo en
   // las coordenadas que existen para poder comparar cascos entre sí.
-  _telQ.set(q.x, q.y, q.z, q.w)
-       .premultiply(roomGroup.getWorldQuaternion(_telR).invert());
-  return _telPair;
+  outQ.set(q.x, q.y, q.z, q.w)
+      .premultiply(roomGroup.getWorldQuaternion(_telR).invert());
+  return outP === _telP ? _telPair : [outP, outQ];
+}
+function arTelemetryPose(pose) {
+  return arTelemetryXform(pose.transform.position, pose.transform.orientation);
+}
+
+// Pose de cada mano / mando para la telemetría: {l, r} con [x,y,z,qx,qy,qz,qw]
+// en el mismo marco que la cabeza (sala en AR, casco en VR). Con mandos es su
+// gripSpace (donde se agarra); con manos, la muñeca, UNA sola articulación: el
+// resto de las 25 no se leen (cuestan frames). Solo se llama cuando la telemetría
+// va a tomar muestra (telemetry.due()), no en cada frame.
+const _telHands = { l: null, r: null };
+const _telHL = new Array(7), _telHR = new Array(7);
+function telemetryHands(frame, refSpace, room) {
+  _telHands.l = _telHands.r = null;
+  for (const src of frame.session.inputSources) {
+    const h = src.handedness;
+    if (h !== 'left' && h !== 'right') continue;
+    let pose = null;
+    if (src.hand) {
+      const w = src.hand.get('wrist');
+      pose = w ? frame.getJointPose(w, refSpace) : null;
+    } else if (src.gripSpace) {
+      pose = frame.getPose(src.gripSpace, refSpace);
+    }
+    if (!pose) continue;
+    let p = pose.transform.position, q = pose.transform.orientation;
+    if (room) { arTelemetryXform(p, q, _telHP, _telHQ); p = _telHP; q = _telHQ; }
+    const a = h === 'left' ? _telHL : _telHR;
+    a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = q.x; a[4] = q.y; a[5] = q.z; a[6] = q.w;
+    _telHands[h === 'left' ? 'l' : 'r'] = a;
+  }
+  return _telHands;
 }
 
 // Punto de sala de un stem, en el marco de roomGroup: el bloque `ar` si lo trae,
@@ -3283,7 +3354,43 @@ function lockARFocus(i) {
 //       appears beside them; on the pinned one or on nothing → unpin, and it
 //       goes. On the close-up → it grows / shrinks back.
 //   Either mode: a LEFT-hand pinch tap opens the reaction bar (see below).
+// ── Interaction events (telemetry signal `event`, next to the poses) ─────────
+// Discrete things the participant does: select (pinch / trigger) on a musician,
+// the close-up or nothing; hold (opens the menu); grab start/end; menu choices;
+// reactions; controller buttons. Each carries the media time and, when it has
+// one, the hand. Nothing is sent when telemetry is off.
+function telEvent(name, value = null, hand = null) {
+  telemetry?.event(name, value, { hand, mediaTime: videoEl?.currentTime || 0 });
+}
+function telTargetName(target) {
+  if (target === CLOSEUP_TARGET) return 'closeup';
+  if (target == null || target < 0) return 'none';
+  return engine?.stemName(target) ?? String(target);
+}
+// Controller buttons, edge-detected every frame (a press is shorter than a
+// telemetry sample). Standard xr-standard order; 4/5 are A/B on the right
+// controller and X/Y on the left. Axes (the thumbstick) are continuous: not events.
+const _btnPrev = new Map();
+const _BTN = ['trigger', 'squeeze', 'touchpad', 'thumbstick'];
+function telemetryButtons(session) {
+  if (!telemetry) return;
+  for (const src of session.inputSources) {
+    const gp = src.gamepad, h = src.handedness;
+    if (!gp || (h !== 'left' && h !== 'right')) continue;
+    let prev = _btnPrev.get(h);
+    if (!prev) _btnPrev.set(h, prev = []);
+    for (let i = 0; i < gp.buttons.length; i++) {
+      const down = gp.buttons[i].pressed;
+      if (down === !!prev[i]) continue;
+      prev[i] = down;
+      const name = _BTN[i] ?? (i === 4 ? (h === 'left' ? 'x' : 'a') : i === 5 ? (h === 'left' ? 'y' : 'b') : 'button' + i);
+      telEvent(down ? 'button_down' : 'button_up', name, h);
+    }
+  }
+}
+
 function xrSelect(target, src) {
+  telEvent('select', telTargetName(target), src?.handedness);
   // The LEFT hand is the reactions hand, in VR and AR: a pinch tap opens (or
   // closes) the four-reaction bar. Pinning/unpinning and zoom are the right
   // hand's (in AR, pinch the pinned one or nothing to unpin).
@@ -3481,7 +3588,7 @@ function saveStem(i) {
 const markGrabXR = {
   can: i => (STEM_MARKS && !!xrSession && engine && i < engine.stemCount) ||
             (sceneAdjust && !!arSession && !!arSources[i]),
-  start: (i) => { markGrab = i; arGrabDist = null; },
+  start: (i, src) => { markGrab = i; arGrabDist = null; telEvent('grab_start', telTargetName(i), src?.handedness); },
   move: (i, o, d, src) => {
     if (arSession) return arGrabMove(i, o, d, src);
     setStemFromDir(i, sphereDir(o, d));
@@ -3489,7 +3596,7 @@ const markGrabXR = {
     if (gp && gp.axes.length >= 4 && Math.abs(gp.axes[3]) > 0.15)
       setStemHit(i, stemHitDeg(i) - gp.axes[3] * 0.25);      // stick forward = bigger
   },
-  end: (i) => { markGrab = -1; if (arSession) saveStemAR(i); else saveStem(i); },
+  end: (i, src) => { markGrab = -1; telEvent('grab_end', telTargetName(i), src?.handedness); if (arSession) saveStemAR(i); else saveStem(i); },
 };
 
 // ── Adjust scene (XR menu) ──────────────────────────────────────────────────
@@ -3730,6 +3837,7 @@ function xrSendReaction(rid) {
   const bar = xrMenu.row;
   if (!telemetry) { if (bar) xrMenu.setItems(reactionBarItems(), 'Not sent: telemetry is off', { row: true }); else xrShowReactions('Not sent: telemetry is off'); return; }
   const hold = telemetryCfg?.reactionHoldMs;
+  telEvent('reaction', r.id);
   telemetry.setReaction(r.id, Number.isFinite(+hold) && hold !== '' && hold != null ? +hold : 3000);
   voice?.mark('reaction:' + r.id);   // en la grabación de voz también, si la hay
   if (bar) {
@@ -3741,6 +3849,7 @@ function xrSendReaction(rid) {
 }
 
 function xrMenuChoose(id) {
+  telEvent('menu_pick', id);
   if (id === 'back')  { xrOpenMenuInPlace(); return; }
   if (id.startsWith('reaction:')) { xrSendReaction(id.slice(9)); return; }
   xrMenu.close();
@@ -4526,8 +4635,8 @@ async function enterAR() {
       // se cae a la calibración a mano, que sigue entera.
       optionalFeatures: SHAREDSPACE
         // 'unbounded' porque el ejemplo que funciona lo pide junto a 'shared'.
-        ? [...HAND_FEATS, 'anchors', 'shared', 'unbounded']
-        : [...HAND_FEATS, 'anchors'],
+        ? [...handFeats(), 'anchors', 'shared', 'unbounded']
+        : [...handFeats(), 'anchors'],
     });
     // Lo primero a descartar cuando la sala no vuelve a su sitio: sin 'anchors'
     // concedida no hay nada que persistir, y como va en optionalFeatures la
@@ -4548,6 +4657,7 @@ async function enterAR() {
     sharedGroup.matrixWorldNeedsUpdate = true;
     // 'room': mismo marco que stem.ar y que las posiciones que publicarán las cámaras.
     telemetrySetMode('ar');
+    telemetryTrackInput(arSession);
     voice?.mark('enter-ar');
     renderer.setClearAlpha(0);                    // deja ver el passthrough
     document.getElementById('ar-btn').textContent = 'EXIT AR';
@@ -4673,7 +4783,9 @@ async function enterAR() {
           // El zoom sigue siendo 0: en AR no existe, y mandar otra cosa mentiría
           // al consumidor sobre en qué rango leer `z`.
           const [tp, tq] = arTelemetryPose(pose);
-          telemetry?.sample(tp, tq, 0, updateARFocus(time), videoEl?.currentTime || 0);
+          telemetryButtons(frame.session);
+          telemetry?.sample(tp, tq, 0, updateARFocus(time), videoEl?.currentTime || 0, null,
+                            telemetry.due() ? telemetryHands(frame, refSpace, true) : null);
           pointer.update(frame, refSpace);
           updateCloseupFocus();                                   // the pinned musician's close-up
           if (ARPERF) {

@@ -652,6 +652,8 @@ export class ImmersiveAudioEngine {
 
   /** Nº de fuentes/stems espaciales activas. */
   get stemCount() { return this._stems.length; }
+  /** Name of stem i (the musician), or null. */
+  stemName(i) { return this._stems[i] ? this._stems[i].name ?? null : null; }
 
   /**
    * Refresca las posiciones de las fuentes vinculadas a un Object3D y recalcula
