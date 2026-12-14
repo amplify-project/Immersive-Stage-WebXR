@@ -93,6 +93,7 @@ let arSession  = null;               // sesión WebXR immersive-ar (passthrough)
 let arSources  = [];                 // Object3D por stem, anclados en la sala
 let arMeshAnims = [];                // MeshFit.animator() por malla animada (se mueven con el medio)
 let roomGroup  = null;               // marco de sala: padre de las fuentes ancladas
+let arLoopErrLast = null;          // último error del bucle de AR, para no repetirlo
 let arCalibrating = false;           // grip apretado: se está recolocando la sala
 let arPrevSpot = null;               // spotlight previo (restaurar al salir de AR)
 let arPrevBed  = null;               // nivel de bed previo (idem)
@@ -3588,6 +3589,12 @@ function saveStem(i) {
 const markGrabXR = {
   can: i => (STEM_MARKS && !!xrSession && engine && i < engine.stemCount) ||
             (sceneAdjust && !!arSession && !!arSources[i]),
+  // In AR with Adjust scene on, a long pinch used to be BOTH "grab" and "open the
+  // menu" (the ray only has to miss the musician to get the menu), which is how
+  // you ended up with a panel when you wanted to move a mesh. Split by hand: the
+  // right hand grabs, the left one opens the menu. Everywhere else, as before.
+  allow: src => !(arSession && sceneAdjust) || src?.handedness !== 'left',
+  menuHold: src => !(arSession && sceneAdjust) || src?.handedness === 'left',
   start: (i, src) => { markGrab = i; arGrabDist = null; telEvent('grab_start', telTargetName(i), src?.handedness); },
   move: (i, o, d, src) => {
     if (arSession) return arGrabMove(i, o, d, src);
@@ -3615,7 +3622,7 @@ function setSceneAdjust(on) {
   STEM_MARKS = on || stemMarksBase;
   const temp = sceneEditable ? '' : ' (this session only, not saved)';
   arNotice(!on ? 'Adjust scene: off'
-    : arSession ? 'Adjust scene: long pinch on a musician to move it, stick = nearer/farther' + temp
+    : arSession ? 'Adjust scene: right-hand long pinch on a musician to move it (follows the hand), stick = nearer/farther · left-hand long pinch = menu' + temp
                 : 'Adjust scene: long pinch on a ring to move it, stick = size' + temp);
 }
 
@@ -3624,6 +3631,7 @@ function setSceneAdjust(on) {
 // distance. Only the marker moves: the sound (bound to its matrixWorld) and
 // the mesh (its child) go with it.
 let arGrabDist = null;
+let arGrabYawOff = 0;          // where the musician is, relative to where the hand points, at grab
 const _grabW = new THREE.Vector3();
 function arGrabMove(i, o, d, src) {
   const m = arSources[i];
@@ -3631,11 +3639,19 @@ function arGrabMove(i, o, d, src) {
   const hl = Math.hypot(d[0], d[2]);
   if (hl < 1e-3) return;                      // looking straight up or down
   m.getWorldPosition(_grabW);
-  if (arGrabDist == null) arGrabDist = Math.max(0.3, Math.hypot(_grabW.x - o[0], _grabW.z - o[2]));
+  if (arGrabDist == null) {
+    arGrabDist = Math.max(0.3, Math.hypot(_grabW.x - o[0], _grabW.z - o[2]));
+    // The ray that drags is the hand's, which rarely points exactly at the
+    // musician that the gaze picked: keep that angle, so it does not jump.
+    const to = Math.atan2(_grabW.x - o[0], _grabW.z - o[2]);
+    const dd = to - Math.atan2(d[0], d[2]);
+    arGrabYawOff = Math.atan2(Math.sin(dd), Math.cos(dd));
+  }
   const gp = src && src.gamepad;
   if (gp && gp.axes.length >= 4 && Math.abs(gp.axes[3]) > 0.15)
     arGrabDist = Math.max(0.3, Math.min(15, arGrabDist - gp.axes[3] * 0.03));   // forward = farther
-  _grabW.set(o[0] + d[0] / hl * arGrabDist, _grabW.y, o[2] + d[2] / hl * arGrabDist);
+  const ga = Math.atan2(d[0], d[2]) + arGrabYawOff;
+  _grabW.set(o[0] + Math.sin(ga) * arGrabDist, _grabW.y, o[2] + Math.cos(ga) * arGrabDist);
   roomGroup.worldToLocal(_grabW);            // room metres: what stem.ar is in
   m.position.x = _grabW.x;
   m.position.z = _grabW.z;
@@ -4760,7 +4776,7 @@ async function enterAR() {
       if (frame) {
         const refSpace = renderer.xr.getReferenceSpace();
         const pose = refSpace && frame.getViewerPose(refSpace);
-        if (pose) {
+        if (pose) try {
           xrLastPose = pose;
           engine?.setRotationFromMatrix4(pose.transform.matrix);  // orientación + posición de cabeza
           if (SHAREDSPACE && !sharedRequested) requestSharedSpace(frame.session);
@@ -4802,6 +4818,17 @@ async function enterAR() {
           // Después del aviso, no encima: los carteles del ancla son de cuatro
           // segundos y son los que se leen mientras se calibra.
           if ((SYNCLOG || SHAREDLOG) && !ARPERF && !arNoticeUntil) syncPanelReport(performance.now());
+        } catch (e) {
+          // Una excepción aquí saltaba renderer.render: si se repetía cada frame,
+          // el visor se quedaba con la última imagen (la "congelación"). Ahora el
+          // frame se dibuja igual y el error se anota una vez por mensaje, que es
+          // lo que no se podía leer dentro de las gafas.
+          const key = e && (e.stack || e.message || String(e));
+          if (key !== arLoopErrLast) {
+            arLoopErrLast = key;
+            arLogAdd('AR frame error', e);
+            console.error('[ar] frame error:', e);
+          }
         }
       }
       // Sin updateAmbiViz(): es un canvas 2D del HUD de la página, que en sesión
