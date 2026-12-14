@@ -326,12 +326,12 @@ export class RayPointer {
         // Holding a musician: the ray stays on them while it drags them.
         r.target = press.target;
         this._grab.move(press.target, o, d, src);
-      } else if (press && !press.held && !menuOpen && press.target < 0) {
+      } else if (press && !press.held && !menuOpen && press.target < 0 && this._holdOk(src)) {
         // On nothing: the menu.
         const held = now - press.t;
         if (held > TAP_MAX_MS) holdFill = Math.min(1, (held - TAP_MAX_MS) / (HOLD_MS - TAP_MAX_MS));
         if (held >= HOLD_MS) { press.held = true; r.burstAt = now; this._onHold(src); }
-      } else if (press && !press.held && !menuOpen && press.target >= 0 && this._grab && this._grab.can(press.target)) {
+      } else if (press && !press.held && !menuOpen && press.target >= 0 && this._grab && this._grab.can(press.target) && this._grabOk(src)) {
         // On a musician, where grabbing is enabled: pick it up.
         const held = now - press.t;
         if (held > TAP_MAX_MS) holdFill = Math.min(1, (held - TAP_MAX_MS) / (HOLD_MS - TAP_MAX_MS));
@@ -370,12 +370,16 @@ export class RayPointer {
     let holdFill = 0;
     if (press && press.grab) {
       r.target = press.target;
-      this._grab.move(press.target, o, d, psrc);
-    } else if (press && !press.held && !menuOpen && press.target < 0) {
+      // The aim is the head, but what you DRAG is held in the hand: move with the
+      // pinching hand's (or controller's) own ray, so the musician follows it
+      // and not the gaze. Falls back to the head ray if the hand has no pose.
+      const hr = this._handRay(psrc, frame, refSpace);
+      this._grab.move(press.target, hr ? hr.o : o, hr ? hr.d : d, psrc);
+    } else if (press && !press.held && !menuOpen && press.target < 0 && this._holdOk(psrc)) {
       const held = now - press.t;
       if (held > TAP_MAX_MS) holdFill = Math.min(1, (held - TAP_MAX_MS) / (HOLD_MS - TAP_MAX_MS));
       if (held >= HOLD_MS) { press.held = true; r.burstAt = now; this._onHold(psrc); }
-    } else if (press && !press.held && !menuOpen && press.target >= 0 && this._grab && this._grab.can(press.target)) {
+    } else if (press && !press.held && !menuOpen && press.target >= 0 && this._grab && this._grab.can(press.target) && this._grabOk(psrc)) {
       const held = now - press.t;
       if (held > TAP_MAX_MS) holdFill = Math.min(1, (held - TAP_MAX_MS) / (HOLD_MS - TAP_MAX_MS));
       if (held >= HOLD_MS) { press.held = press.grab = true; r.burstAt = now; this._grab.start(press.target, psrc); }
@@ -399,6 +403,24 @@ export class RayPointer {
     const on = r.target >= 0 || r.menuHit !== OFF_PANEL;
     if (!this._hidden) r.draw(o, cd, len, press ? 2 : on ? 1 : 0, holdFill, now, false, on || !!press);
     return menuHover;
+  }
+
+  /** Whether a long pinch from `src` on nothing may open the menu. */
+  _holdOk(src) { return !this._grab || !this._grab.menuHold || this._grab.menuHold(src); }
+
+  /** Whether a long pinch from `src` on a musician may grab it. */
+  _grabOk(src) { return !this._grab || !this._grab.allow || this._grab.allow(src); }
+
+  /** The ray of a hand or controller (its targetRaySpace), or null without a pose. */
+  _handRay(src, frame, refSpace) {
+    if (!src || src === 'head' || !src.targetRaySpace) return null;
+    const pose = frame.getPose(src.targetRaySpace, refSpace);
+    if (!pose) return null;
+    const p = pose.transform.position, m = pose.transform.matrix;
+    this._hro = this._hro || [0, 0, 0]; this._hrd = this._hrd || [0, 0, 0];
+    this._hro[0] = p.x; this._hro[1] = p.y; this._hro[2] = p.z;
+    this._hrd[0] = -m[8]; this._hrd[1] = -m[9]; this._hrd[2] = -m[10];
+    return { o: this._hro, d: this._hrd };
   }
 
   _rayOf(src) {
