@@ -23,12 +23,19 @@ the wire protocol and the `TLS=on` / `TLS_KEY` / `TLS_CERT` options.
 
 `simulator.js` is the quickest way to develop the Unity consumer: one command
 brings up a relay and N simulated players (seated apart, heads moving). Flags:
-`--clients N --rate Hz --port P --url <ingest> --churn R --seconds S`.
+`--clients N --rate Hz --port P --url <ingest> --churn R --seconds S`. Each simulated
+player also sends both hands (`h`, one in four loses its left now and then) and an
+odd interaction `event` (select / button), so the hand and event paths can be
+checked without a headset, against this relay or a remote gateway.
 
 Nothing is persisted — the relay is in-memory by design. To keep a session,
 record it: `recorder.js` is one more `/consume` client writing a CSV row per
 sample, so it runs beside the Unity render without disturbing it, and from any
 machine. Ctrl-C (or `--seconds N`) closes the file and prints a summary.
+The pose CSV carries the head and, in its last 14 columns, both hands or
+controllers (`lx…lqw`, `rx…rqw`). Interactions (pinch, grab, menu, controller
+buttons) are a different signal and go to a second file beside it,
+`<out>.events.csv`.
 
 ```bash
 node recorder.js --url wss://<PC-IP>:60000/consume --out session.csv

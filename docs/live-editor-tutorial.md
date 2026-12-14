@@ -109,6 +109,16 @@ rotates the sound field a second time — and nothing downstream can detect that
 because a rotated field is still a valid field. It simply sounds wrong in a way nobody
 can point at.
 
+### Bed level
+
+*Bed gain dB* (next to the convention) raises or lowers the four ambisonic channels by
+the same amount when the encode runs, so the direction of the sound field does not
+move. A take that was recorded far below a normal mix (the bed analysis shows its omni
+in LUFS) is brought up here, not in the player, which can only attenuate. The live
+monitor and the analysis use it too: *over bed* and the suggested stem gains are
+measured against the bed **as it will sound**. Watch the peaks: past 0 dBFS the
+headset output clips. It applies on the next encode; players already open reload.
+
 ## 5. Give every musician a channel
 
 In LIVE mode each musician row grows a small **`ch`** box: the device channel that
@@ -352,6 +362,20 @@ symptom, never the cause.
 | Video is 1920×1080, not 360 | Camera defaulted to webcam mode | Set the equirectangular resolution explicitly |
 | Picture plays, audio silent | Missing CORS headers taint the media element | Set CORS on the bucket or CDN |
 | Nothing uploads, no error | `sudo` stripped the environment and moved `$HOME` | Run as your normal user |
+
+## Player settings (the *Settings · players* card)
+
+What every player does when it loads, as opposed to what it plays. Each control saves
+`scene.json` at once; players that are open pick it up when they reload.
+
+- **Telemetry** — off, this server's relay, or an XR-telemetry gateway (URL, token and
+  an optional session; **empty session = the one the operator started**, a name here
+  pins every player to it). Rate in Hz, and whether desktop/tablet also report.
+- **VR/AR input** — *Hands* (hand tracking, pinch; the default) or *Controllers*. With
+  controllers the telemetry carries the pose of each hand and the buttons as events.
+  The headset has the last word: `meta.input` in the recording says what it really
+  gave (`hand`, `controller`, `both`).
+- **Voice recording** — the think-aloud, with its media-time stamps.
 
 ## What you can change without re-encoding
 
